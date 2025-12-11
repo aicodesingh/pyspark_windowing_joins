@@ -522,6 +522,93 @@ COMBINED EXERCISES:
 """)
 
 # =============================================================================
+# SECTION 4: HIGH-ATTENDANCE PERIODS QUERY
+# =============================================================================
+
+print("\n" + "=" * 80)
+print("SECTION 4: HIGH-ATTENDANCE PERIODS QUERY")
+print("=" * 80)
+
+# -----------------------------------------------------------------------------
+# Sample visitor attendance data
+# Table schema: id (PK), event_date (NOT NULL), no_of_visitors
+# -----------------------------------------------------------------------------
+
+# Create sample data for the visitor attendance table
+visitor_data = [
+    (1, "2024-01-01", 50),
+    (2, "2024-01-02", 120),
+    (3, "2024-01-03", 150),
+    (4, "2024-01-04", 180),
+    (5, "2024-01-06", 200),  # Note: dates are not consecutive but IDs are
+    (6, "2024-01-07", 90),
+    (7, "2024-01-08", 110),
+    (8, "2024-01-09", 130),
+    (9, "2024-01-10", 140),
+    (10, "2024-01-11", 80),
+]
+
+visitor_df = spark.createDataFrame(visitor_data, ["id", "event_date", "no_of_visitors"])
+
+print("\nVisitor Attendance Data:")
+visitor_df.show()
+
+# -----------------------------------------------------------------------------
+# High-Attendance Period Query
+# A high-attendance period: 3 consecutive IDs with > 100 visitors each
+# -----------------------------------------------------------------------------
+
+print("\n--- High-Attendance Periods (3+ consecutive IDs with > 100 visitors) ---")
+
+# Define window ordered by id
+window_by_id = Window.orderBy("id")
+
+# Use LAG and LEAD to check adjacent rows by id
+# A row is part of a high-attendance period if:
+# 1. Current, next, and next+1 all have > 100 visitors (start of sequence), OR
+# 2. Previous, current, and next all have > 100 visitors (middle of sequence), OR
+# 3. Previous-1, previous, and current all have > 100 visitors (end of sequence)
+
+high_attendance_df = visitor_df.withColumn(
+    "prev_2_visitors", F.lag("no_of_visitors", 2).over(window_by_id)
+).withColumn(
+    "prev_1_visitors", F.lag("no_of_visitors", 1).over(window_by_id)
+).withColumn(
+    "next_1_visitors", F.lead("no_of_visitors", 1).over(window_by_id)
+).withColumn(
+    "next_2_visitors", F.lead("no_of_visitors", 2).over(window_by_id)
+).withColumn(
+    "is_high_attendance",
+    # Check if this row is part of any 3-consecutive high-attendance sequence
+    (
+        # Start of sequence: current, next, next+1 all > 100
+        ((F.col("no_of_visitors") > 100) &
+         (F.col("next_1_visitors") > 100) &
+         (F.col("next_2_visitors") > 100))
+        |
+        # Middle of sequence: prev, current, next all > 100
+        ((F.col("prev_1_visitors") > 100) &
+         (F.col("no_of_visitors") > 100) &
+         (F.col("next_1_visitors") > 100))
+        |
+        # End of sequence: prev-1, prev, current all > 100
+        ((F.col("prev_2_visitors") > 100) &
+         (F.col("prev_1_visitors") > 100) &
+         (F.col("no_of_visitors") > 100))
+    )
+)
+
+# Filter and select only the high-attendance periods
+result_df = high_attendance_df.filter(
+    F.col("is_high_attendance") == True
+).select(
+    "id", "event_date", "no_of_visitors"
+).orderBy("id")
+
+print("High-Attendance Periods Result:")
+result_df.show()
+
+# =============================================================================
 # CLEANUP
 # =============================================================================
 
